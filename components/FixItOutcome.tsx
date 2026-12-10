@@ -34,7 +34,7 @@ export function FixItOutcome({
       </p>
       {result.counts.included === 0 ? (
         <p className="fifm-note">
-          Nothing landed in the Included list this time, so there may be nothing for us to fix yet. You can still
+          This check found nothing for the Included list, so there may be nothing for us to fix yet. You can still
           ask for something specific in the form.
         </p>
       ) : null}

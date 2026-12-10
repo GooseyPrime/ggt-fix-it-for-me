@@ -146,20 +146,14 @@ export function auditFromHtml(opts: {
 
   const description = (opts.description ?? "").trim();
   if (description) {
-    applyDescriptionHints(findings, description, platform.id, platform.label);
+    // "Custom / unknown platform" is not a name a visitor would recognise, so it is not used in sentences.
+    const builderName = platform.id === "unknown" ? "your website builder" : platform.label;
+    applyDescriptionHints(findings, description, platform.id, builderName);
   }
 
-  if (findings.length === 0) {
-    pushFinding(findings, {
-      id: "no-automated-issues",
-      title: "No automated issues found on this pass",
-      detail:
-        "That does not mean the site is perfect — it means this free check did not invent problems.",
-      bucket: "included",
-      reason: "If something still feels wrong, describe it in the box and run again.",
-    });
-  }
-
+  // When the check finds nothing, the list stays empty. "Nothing found" is not a finding,
+  // so it must not be counted or shown as an item we can fix. The page shows a plain
+  // "found no problems" message instead.
   const counts = countBuckets(findings);
   return {
     ok: true,
@@ -172,23 +166,22 @@ export function auditFromHtml(opts: {
     descriptionUsed: Boolean(description),
     findings,
     counts,
-    summary: buildSummary(counts, platform.label, opts.fetchOk),
+    summary: buildSummary(counts, opts.fetchOk),
   };
 }
 
 export function auditFromDescriptionOnly(description: string): AuditResult {
   const findings: Finding[] = [];
-  applyDescriptionHints(findings, description.trim(), "unknown", "your platform");
+  applyDescriptionHints(findings, description.trim(), "unknown", "your website builder");
 
   if (findings.length === 0) {
     pushFinding(findings, {
       id: "desc-generic",
-      title: "Describe what is broken for a sharper split",
-      detail:
-        "With only a short note and no live page, we keep the free preview honest and small.",
+      title: "Tell us more about what is wrong",
+      detail: "A short note with no website address does not give this check enough to work with.",
       bucket: "needs_decision",
       reason:
-        "Paste a URL for automated checks, or list concrete problems (titles, images, contact, builder limits).",
+        "Add your website address, or list the specific problems, for example page titles, pictures, contact details, or things your website builder will not let you change.",
     });
   }
 
@@ -200,10 +193,10 @@ export function auditFromDescriptionOnly(description: string): AuditResult {
     platform: "unknown",
     platformLabel: "Custom / unknown platform",
     fetchOk: false,
-    fetchNote: "No URL provided — audited from your description only.",
+    fetchNote: "No website address was given.",
     descriptionUsed: true,
     findings,
     counts,
-    summary: buildSummary(counts, "your platform", false),
+    summary: buildSummary(counts, false),
   };
 }

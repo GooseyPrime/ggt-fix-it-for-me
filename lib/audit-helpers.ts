@@ -94,18 +94,20 @@ export function applyDescriptionHints(
         "Meaningful labels require your confirmation — we will not invent what an image shows.",
     });
   }
-  if (
+  const notesMentionLimits =
     /wix|squarespace|shopify|webflow|godaddy|can't change|cannot change|locked|theme won't|theme wont/i.test(
       description,
-    ) ||
-    isManagedBuilder(platformId)
-  ) {
+    );
+  if (notesMentionLimits || isManagedBuilder(platformId)) {
     pushFinding(findings, {
       id: "desc-platform-lock",
-      title: "Some requested changes may be blocked by the platform",
-      detail: "Your notes suggest builder or theme limits.",
+      title: "Some requested changes may be blocked by your website builder",
+      // Only say the notes mention a limit when they do. Otherwise the reason is the builder itself.
+      detail: notesMentionLimits
+        ? "Your notes mention a website builder or something you could not change."
+        : `${platformLabel} does not let anyone change some parts of a site.`,
       bucket: "not_possible",
-      reason: `If ${platformLabel} locks the control, we will say so instead of pretending we can force it.`,
+      reason: `If ${platformLabel} does not allow a change you ask for, we will tell you so.`,
     });
   }
   if (/broken link|404|redirect/i.test(description)) {
@@ -119,19 +121,24 @@ export function applyDescriptionHints(
   }
 }
 
-export function buildSummary(
-  counts: Record<Bucket, number>,
-  platformLabel: string,
-  fetchOk: boolean,
-): string {
+/**
+ * One plain sentence above the result.
+ * It counts only what the check found. When nothing was found it says exactly that,
+ * and it never names a website builder the check did not recognise.
+ */
+export function buildSummary(counts: Record<Bucket, number>, fetchOk: boolean): string {
+  const total = counts.included + counts.needs_decision + counts.not_possible;
+  if (total === 0) {
+    return "This free check found no problems on this page.";
+  }
   const parts = [
-    `${counts.included} included`,
-    `${counts.needs_decision} need a decision from you`,
-    `${counts.not_possible} not possible on this platform`,
+    `${counts.included} we can fix`,
+    `${counts.needs_decision} ${counts.needs_decision === 1 ? "needs" : "need"} your decision`,
+    `${counts.not_possible} blocked by your website builder`,
   ];
-  const base = `On ${platformLabel}: ${parts.join(" · ")}.`;
+  const base = `This check found ${total} ${total === 1 ? "thing" : "things"}: ${parts.join(" · ")}.`;
   if (!fetchOk) {
-    return `${base} (Scored from your description because the page could not be fetched.)`;
+    return `${base} This list is based only on what you wrote.`;
   }
   return base;
 }

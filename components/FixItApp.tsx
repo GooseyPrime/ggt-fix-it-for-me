@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { TOOL_NAME, publicBasePath } from "@/lib/config";
 import { buildApiUrl, defaultVariantId } from "@/lib/fix-it-app";
 import { shopPrices, variantPrice } from "@/lib/prices";
+import { NO_FINDINGS_NEXT_STEP, NO_FINDINGS_SCOPE, builderLabel } from "@/lib/result-copy";
 import type { AuditResult, Bucket, VariantId } from "@/lib/types";
 
 import { BucketColumn } from "./BucketColumn";
@@ -216,19 +217,26 @@ export function FixItApp() {
 
         {result ? (
           <section className="ggt-result" id="fifm-results" ref={resultsRef} tabIndex={-1}>
-            <p className="fifm-pill">{result.platformLabel}</p>
+            {builderLabel(result) ? <p className="fifm-pill">{builderLabel(result)}</p> : null}
             <h2 style={{ marginTop: 0 }}>{result.summary}</h2>
             {result.fetchNote ? <p className="fifm-note">{result.fetchNote}</p> : null}
 
-            <div className="fifm-buckets">
-              {(["included", "needs_decision", "not_possible"] as Bucket[]).map((bucket) => (
-                <BucketColumn
-                  key={bucket}
-                  bucket={bucket}
-                  findings={result.findings.filter((f) => f.bucket === bucket)}
-                />
-              ))}
-            </div>
+            {result.findings.length === 0 ? (
+              <>
+                <p className="fifm-note">{NO_FINDINGS_SCOPE}</p>
+                <p className="fifm-note">{NO_FINDINGS_NEXT_STEP}</p>
+              </>
+            ) : (
+              <div className="fifm-buckets">
+                {(["included", "needs_decision", "not_possible"] as Bucket[]).map((bucket) => (
+                  <BucketColumn
+                    key={bucket}
+                    bucket={bucket}
+                    findings={result.findings.filter((f) => f.bucket === bucket)}
+                  />
+                ))}
+              </div>
+            )}
 
             {paid ? null : (
               <FixItOutcome
@@ -244,10 +252,12 @@ export function FixItApp() {
               />
             )}
 
-            <p className="fifm-disclaimer">
-              This is a practical fix plan, not a promise of rankings, legal compliance, or platform
-              workarounds. If your builder blocks a change, we say so and stop.
-            </p>
+            {result.findings.length === 0 ? null : (
+              <p className="fifm-disclaimer">
+                This is a practical fix plan, not a promise of rankings, legal compliance, or platform
+                workarounds. If your builder blocks a change, we say so and stop.
+              </p>
+            )}
           </section>
         ) : null}
       </div>

@@ -1,19 +1,5 @@
+import { listCopy } from "@/lib/result-copy";
 import type { Bucket, Finding } from "@/lib/types";
-
-const BUCKET_META: Record<Bucket, { title: string; blurb: string }> = {
-  included: {
-    title: "Included",
-    blurb: "We can fix these without inventing facts about your business.",
-  },
-  needs_decision: {
-    title: "Needs your decision",
-    blurb: "Only you can supply the missing words, photos, or choices.",
-  },
-  not_possible: {
-    title: "Not possible on your platform",
-    blurb: "Your builder locks these controls — we will not pretend otherwise.",
-  },
-};
 
 export function BucketColumn({
   bucket,
@@ -22,16 +8,14 @@ export function BucketColumn({
   bucket: Bucket;
   findings: Finding[];
 }) {
-  const meta = BUCKET_META[bucket];
+  const copy = listCopy(bucket, findings.length);
   return (
     <div className="fifm-bucket ggt-result" style={{ marginTop: 0 }}>
-      <h3>{meta.title}</h3>
+      <h3>{copy.title}</h3>
       <p className="fifm-note" style={{ marginTop: 0 }}>
-        {meta.blurb}
+        {copy.text}
       </p>
-      {findings.length === 0 ? (
-        <p className="fifm-note">None on this pass.</p>
-      ) : (
+      {findings.length === 0 ? null : (
         <ul>
           {findings.map((f) => (
             <li key={f.id}>

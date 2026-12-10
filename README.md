@@ -1,9 +1,13 @@
 # Golden Goose Tools — Fix It For Me
 
 A free website audit that sorts every finding into three lists: **included** (we can fix it),
-**needs your decision**, and **not possible on your platform**. If the buyer wants the work done,
+**needs your decision**, and **blocked by your website builder**. If the buyer wants the work done,
 they pay once on the shop's checkout (Standard or Plus), then fill in an intake form. The form goes
 to the owner by email, who does the work by hand.
+
+Wording rule for the result: text that says something about the visitor's website is shown only
+when the check found it. An empty list shows one neutral line, and a page with no findings shows
+"found no problems" instead of the three lists. The result wording lives in `lib/result-copy.ts`.
 
 Served on the shop at `/tools/fix-it` (the shop proxies this deployment).
 
