@@ -14,6 +14,15 @@ import {
 } from "./audit-helpers";
 import type { AuditResult, Finding } from "./types";
 
+/** Titles a builder fills in by default, which say nothing about the business. */
+function isGenericTitle(title: string): boolean {
+  const t = title.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+  return (
+    t.length < 3 ||
+    /^(home|home page|homepage|untitled|untitled page|new page|my site|my website|welcome|index|default|page|test)( \d+)?$/.test(t)
+  );
+}
+
 export function auditFromHtml(opts: {
   html: string;
   host: string;
@@ -22,6 +31,8 @@ export function auditFromHtml(opts: {
   description?: string;
   fetchOk: boolean;
   fetchNote?: string;
+  /** The page was longer than the size limit, so only its first part was read. */
+  truncated?: boolean;
 }): AuditResult {
   const platform = detectPlatform(opts.html, opts.host);
   const findings: Finding[] = [];
@@ -38,7 +49,7 @@ export function auditFromHtml(opts: {
         "We can draft a factual title from the page heading once you confirm the business name.",
       evidence: "No title element found.",
     });
-  } else if (title.length < 12 || /untitled|home page|welcome/i.test(title)) {
+  } else if (isGenericTitle(title)) {
     pushFinding(findings, {
       id: "weak-title",
       title: "Page title is weak or generic",
@@ -96,7 +107,8 @@ export function auditFromHtml(opts: {
   }
 
   const h1s = h1Count(opts.html);
-  if (h1s === 0) {
+  // A missing heading can only be reported when the whole page was read.
+  if (h1s === 0 && !opts.truncated) {
     pushFinding(findings, {
       id: "missing-h1",
       title: "No H1 heading on the page",
@@ -121,26 +133,6 @@ export function auditFromHtml(opts: {
       detail: "Visitors will treat unfinished copy as a trust problem.",
       bucket: "needs_decision",
       reason: "Replacement text has to come from you — we do not invent business facts.",
-    });
-  }
-
-  if (managed) {
-    pushFinding(findings, {
-      id: "platform-headers",
-      title: "Custom security headers are locked on this platform",
-      detail: "HSTS, CSP, and similar headers are usually set by the host, not the page editor.",
-      bucket: "not_possible",
-      reason: `${platform.label} does not expose raw server-header edits on typical plans.`,
-    });
-  }
-
-  if (platform.id === "wix" || platform.id === "squarespace") {
-    pushFinding(findings, {
-      id: "platform-theme-shell",
-      title: "Theme shell and branding chrome are platform-controlled",
-      detail: "Deep theme CSS and some layout chrome cannot be rewritten like a custom site.",
-      bucket: "not_possible",
-      reason: `On ${platform.label}, fixes stay inside the editor and approved apps — we will not promise theme-engine rewrites.`,
     });
   }
 

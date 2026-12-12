@@ -3,7 +3,7 @@ import { isBlockedAddress, isBlockedHost, normalizeUrl } from "./normalize-url";
 
 const FETCH_MS = 10000;
 const UA = "GoldenGooseTools-FixItForMe/0.1 (+https://www.goldengoosetools.com)";
-const MAX_BYTES = 1_500_000;
+const MAX_BYTES = 6_000_000;
 const MAX_REDIRECTS = 5;
 const BLOCKED_ERROR = "That address cannot be checked from this tool.";
 
@@ -13,6 +13,8 @@ export type FetchedPage = {
   html: string | null;
   error?: string;
   note?: string;
+  /** True when the page was longer than the size limit and only its first part was read. */
+  truncated?: boolean;
 };
 
 export async function fetchPage(rawUrl: string): Promise<FetchedPage> {
@@ -45,13 +47,14 @@ export async function fetchPage(rawUrl: string): Promise<FetchedPage> {
       };
     }
 
-    const html = await readLimitedText(res);
+    const { text: html, truncated } = await readLimitedText(res);
 
     return {
       ok: true,
       finalUrl,
       html,
       note: normalized.note,
+      truncated,
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
@@ -123,14 +126,15 @@ function isRedirect(status: number): boolean {
   return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
 }
 
-async function readLimitedText(res: Response): Promise<string> {
+async function readLimitedText(res: Response): Promise<{ text: string; truncated: boolean }> {
   if (!res.body) {
-    return "";
+    return { text: "", truncated: false };
   }
 
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
+  let truncated = false;
 
   try {
     while (true) {
@@ -140,6 +144,7 @@ async function readLimitedText(res: Response): Promise<string> {
 
       const remaining = MAX_BYTES - total;
       if (remaining <= 0) {
+        truncated = true;
         await reader.cancel();
         break;
       }
@@ -147,6 +152,7 @@ async function readLimitedText(res: Response): Promise<string> {
       if (value.byteLength > remaining) {
         chunks.push(value.slice(0, remaining));
         total += remaining;
+        truncated = true;
         await reader.cancel();
         break;
       }
@@ -159,7 +165,7 @@ async function readLimitedText(res: Response): Promise<string> {
   }
 
   const bytes = trimIncompleteUtf8(joinChunks(chunks, total));
-  return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+  return { text: new TextDecoder("utf-8", { fatal: false }).decode(bytes), truncated };
 }
 
 function joinChunks(chunks: Uint8Array[], total: number): Uint8Array {
