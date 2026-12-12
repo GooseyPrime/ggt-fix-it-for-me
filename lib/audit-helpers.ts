@@ -1,4 +1,3 @@
-import { isManagedBuilder } from "./platform";
 import type { Bucket, Finding, PlatformId } from "./types";
 
 export function countBuckets(findings: Finding[]): Record<Bucket, number> {
@@ -31,27 +30,71 @@ export function hasViewport(html: string): boolean {
   return /<meta[^>]*name=["']viewport["']/i.test(html);
 }
 
+/**
+ * The page with everything a visitor never reads taken out: comments, scripts, styles,
+ * templates, drawings and the fallback shown only when scripts are off.
+ */
+export function stripNonContent(html: string): string {
+  return html
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(script|style|noscript|template|svg)\b[\s\S]*?<\/\1\s*>/gi, " ");
+}
+
+/** The words a visitor can read in the page body. */
+export function visibleText(html: string): string {
+  const body = html.match(/<body\b[^>]*>([\s\S]*)<\/body>/i)?.[1] ?? html;
+  return stripNonContent(body)
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;|&#160;/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function attr(tag: string, name: string): string | null {
+  const m = tag.match(new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i"));
+  if (!m) return null;
+  return m[1] ?? m[2] ?? m[3] ?? "";
+}
+
+/**
+ * Pictures with no alt attribute at all.
+ * An empty alt (alt="") is the correct way to mark a decorative picture, so it is not counted.
+ * Pictures hidden from screen readers and 1-pixel tracking images are not counted either.
+ */
 export function imgWithoutAltCount(html: string): number {
-  const imgs = html.match(/<img\b[^>]*>/gi) ?? [];
+  const imgs = stripNonContent(html).match(/<img\b[^>]*>/gi) ?? [];
   let missing = 0;
   for (const tag of imgs) {
-    if (!/\balt=/i.test(tag)) {
-      missing += 1;
-      continue;
-    }
-    const m = tag.match(/\balt=["']([^"']*)["']/i);
-    if (m && m[1].trim() === "") missing += 1;
+    if (attr(tag, "alt") !== null) continue;
+    // Alt text set by a page script (for example :alt= or v-bind:alt=) counts as alt text.
+    if (/\s(?::|v-bind:|\[)alt\]?\s*=/i.test(tag)) continue;
+    // A picture template filled in by a script is not a picture a visitor sees yet.
+    if (/\s(?::|v-bind:)src\s*=|\{\{/i.test(tag)) continue;
+    if (/display\s*:\s*none|visibility\s*:\s*hidden/i.test(attr(tag, "style") ?? "")) continue;
+    if (attr(tag, "hidden") !== null) continue;
+    if ((attr(tag, "aria-hidden") ?? "").toLowerCase() === "true") continue;
+    const role = (attr(tag, "role") ?? "").toLowerCase();
+    if (role === "presentation" || role === "none") continue;
+    const w = attr(tag, "width");
+    const h = attr(tag, "height");
+    if ((w === "0" || w === "1") && (h === "0" || h === "1")) continue;
+    missing += 1;
   }
   return missing;
 }
 
 export function h1Count(html: string): number {
-  return (html.match(/<h1\b/gi) ?? []).length;
+  return (stripNonContent(html).match(/<h1\b/gi) ?? []).length;
 }
 
+/**
+ * Sample text a site builder leaves in until the owner replaces it.
+ * Only the words a visitor can read are checked. The word "placeholder" on its own is not used,
+ * because it is also the normal name for the grey hint text inside a search box or form field.
+ */
 export function looksLikePlaceholderCopy(html: string): boolean {
-  return /lorem ipsum|coming soon|your (?:company|business) (?:name|here)|sample text|placeholder/i.test(
-    html,
+  return /\blorem ipsum\b|\byour (?:company|business) name here\b|\[your (?:company|business) name\]|\binsert (?:your )?text here\b|\badd your (?:own )?text here\b|\bthis is sample text\b|\bsample text here\b/i.test(
+    visibleText(html),
   );
 }
 
@@ -98,14 +141,13 @@ export function applyDescriptionHints(
     /wix|squarespace|shopify|webflow|godaddy|can't change|cannot change|locked|theme won't|theme wont/i.test(
       description,
     );
-  if (notesMentionLimits || isManagedBuilder(platformId)) {
+  // Only when the visitor's own notes mention a limit: a builder's general limits are not a
+  // problem found on this site.
+  if (notesMentionLimits) {
     pushFinding(findings, {
       id: "desc-platform-lock",
       title: "Some requested changes may be blocked by your website builder",
-      // Only say the notes mention a limit when they do. Otherwise the reason is the builder itself.
-      detail: notesMentionLimits
-        ? "Your notes mention a website builder or something you could not change."
-        : `${platformLabel} does not let anyone change some parts of a site.`,
+      detail: "Your notes mention a website builder or something you could not change.",
       bucket: "not_possible",
       reason: `If ${platformLabel} does not allow a change you ask for, we will tell you so.`,
     });

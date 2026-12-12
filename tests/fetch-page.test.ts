@@ -62,7 +62,8 @@ describe("fetchPage", () => {
 
     expect(result.ok).toBe(true);
     expect(result.html?.length).toBeGreaterThan(0);
-    expect(result.html?.length).toBeLessThan(1_800_000);
+    expect(result.html?.length).toBe(6_000_000);
+    expect(result.truncated).toBe(true);
     expect(cancelled).toBe(true);
   });
 });

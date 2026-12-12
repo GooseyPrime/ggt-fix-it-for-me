@@ -5,59 +5,87 @@ export type PlatformInfo = {
   label: string;
 };
 
+/**
+ * What the page itself says about how it was built: the builder's "generator" tag, and the
+ * addresses of the files the page loads (scripts, styles, pictures).
+ * A plain link or a mention of a builder's name in the text is not a sign that the page was
+ * built with that builder, so text and ordinary links are not looked at.
+ */
+type Signals = { generator: string; assets: string; html: string };
+
+function readSignals(html: string): Signals {
+  const generator =
+    html.match(/<meta[^>]*name=["']generator["'][^>]*content=["']([^"']*)["']/i)?.[1] ??
+    html.match(/<meta[^>]*content=["']([^"']*)["'][^>]*name=["']generator["']/i)?.[1] ??
+    "";
+  const assetTags = html.match(/<(?:script|link|img|source|iframe)\b[^>]*>/gi) ?? [];
+  const assets = assetTags
+    .map((tag) => tag.match(/\s(?:src|href|srcset|data-src)\s*=\s*["']([^"']+)["']/i)?.[1] ?? "")
+    .join(" ");
+  return { generator, assets, html };
+}
+
 const RULES: Array<{
   id: PlatformId;
   label: string;
-  test: (html: string, host: string) => boolean;
+  test: (s: Signals, host: string) => boolean;
 }> = [
   {
     id: "wix",
     label: "Wix",
-    test: (html, host) =>
-      /wix\.com|wixstatic\.com|X-Wix-|wix-warmup/i.test(html) || /\.wixsite\.com$/i.test(host),
+    test: (s, host) =>
+      /wix\.com/i.test(s.generator) ||
+      /static\.wixstatic\.com|static\.parastorage\.com/i.test(s.assets) ||
+      /\.wixsite\.com$/i.test(host),
   },
   {
     id: "squarespace",
     label: "Squarespace",
-    test: (html, host) =>
-      /squarespace\.com|static\.sqsp\.net|squarespace-cdn/i.test(html) ||
+    test: (s, host) =>
+      /squarespace/i.test(s.generator) ||
+      /static1\.squarespace\.com|assets\.squarespace\.com|static\.sqsp\.net/i.test(s.assets) ||
+      /<!--\s*This is Squarespace\.\s*-->/i.test(s.html) ||
       /\.squarespace\.com$/i.test(host),
   },
   {
     id: "shopify",
     label: "Shopify",
-    test: (html, host) =>
-      /cdn\.shopify\.com|Shopify\.theme|myshopify\.com/i.test(html) ||
+    test: (s, host) =>
+      /shopify/i.test(s.generator) ||
+      /cdn\.shopify\.com|\/cdn\/shop\//i.test(s.assets) ||
+      /\bShopify\.theme\s*=/.test(s.html) ||
       /\.myshopify\.com$/i.test(host),
   },
   {
     id: "webflow",
     label: "Webflow",
-    test: (html, host) =>
-      /webflow\.com|wf-page|w-mod-/i.test(html) || /\.webflow\.io$/i.test(host),
+    test: (s, host) =>
+      /webflow/i.test(s.generator) ||
+      /<html[^>]*\sdata-wf-(?:page|site)=/i.test(s.html) ||
+      /\.webflow\.io$/i.test(host),
   },
   {
     id: "godaddy",
     label: "GoDaddy Website Builder",
-    test: (html) => /godaddy\.com|secureserver\.net|gd-website/i.test(html),
+    test: (s) =>
+      /go ?daddy|starfield technologies/i.test(s.generator) || /img\d*\.wsimg\.com/i.test(s.assets),
   },
   {
     id: "wordpress-com",
     label: "WordPress.com",
-    test: (html, host) =>
-      /wordpress\.com|wp\.com\/|public-api\.wordpress\.com/i.test(html) ||
-      /\.wordpress\.com$/i.test(host),
+    test: (s, host) => /wordpress\.com/i.test(s.generator) || /\.wordpress\.com$/i.test(host),
   },
   {
     id: "wordpress-org",
     label: "WordPress (self-hosted)",
-    test: (html) => /wp-content\/|wp-includes\//i.test(html),
+    test: (s) => /^wordpress\b/i.test(s.generator) || /\/wp-content\/|\/wp-includes\//i.test(s.assets),
   },
 ];
 
 export function detectPlatform(html: string, host: string): PlatformInfo {
+  const signals = readSignals(html);
   for (const rule of RULES) {
-    if (rule.test(html, host)) return { id: rule.id, label: rule.label };
+    if (rule.test(signals, host)) return { id: rule.id, label: rule.label };
   }
   return { id: "unknown", label: "Custom / unknown platform" };
 }

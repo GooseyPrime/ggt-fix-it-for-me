@@ -26,7 +26,22 @@ export async function runAudit(input: AuditInput): Promise<AuditResult | AuditEr
     return { ok: false, message: normalized.error ?? "Enter a website address." };
   }
 
-  const fetched = await fetchPage(normalized.href);
+  let fetched = await fetchPage(normalized.href);
+  // A page that only forwards the visitor somewhere else (by script or a refresh tag) is not
+  // the page they see. Follow the forward once and check that page instead.
+  if (fetched.ok && fetched.html) {
+    const target = forwardTarget(fetched.html, fetched.finalUrl ?? normalized.href);
+    if (target) {
+      const next = await fetchPage(target);
+      if (!next.ok || !next.html) {
+        return {
+          ok: false,
+          message: `This address only forwards visitors to another page (${target}), and that page could not be checked. Try the address of the page your visitors land on.`,
+        };
+      }
+      fetched = next;
+    }
+  }
   if (!fetched.ok || !fetched.html) {
     if (description) {
       const fromDesc = auditFromDescriptionOnly(description);
@@ -59,6 +74,36 @@ export async function runAudit(input: AuditInput): Promise<AuditResult | AuditEr
     finalUrl: fetched.finalUrl,
     description,
     fetchOk: true,
+    truncated: fetched.truncated === true,
     fetchNote: fetched.note ?? normalized.note,
   });
+}
+
+/**
+ * Where a forwarding page sends the visitor, or null when the page is a real page.
+ * Only short pages count, so a normal page that happens to contain a redirect script is checked as it is.
+ */
+export function forwardTarget(html: string, baseUrl: string): string | null {
+  const withoutComments = html.replace(/<!--[\s\S]*?-->/g, " ");
+  const textLength = withoutComments
+    .replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim().length;
+  if (withoutComments.length > 5000 || textLength > 200) return null;
+  const refresh = withoutComments.match(
+    /<meta[^>]*http-equiv=["']?refresh["']?[^>]*content=["'][^"']*url\s*=\s*['"]?([^"'>\s]+)/i,
+  );
+  const script = withoutComments.match(
+    /(?:window\.|document\.|top\.)?location(?:\.href)?\s*=\s*["']([^"']+)["']|location\.(?:replace|assign)\(\s*["']([^"']+)["']/i,
+  );
+  const raw = refresh?.[1] ?? script?.[1] ?? script?.[2];
+  if (!raw) return null;
+  try {
+    const url = new URL(raw, baseUrl);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
 }

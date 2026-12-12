@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { auditFromDescriptionOnly, auditFromHtml } from "@/lib/audit";
+import { auditFromDescriptionOnly, auditFromHtml, forwardTarget } from "@/lib/audit";
 import { buildSummary } from "@/lib/audit-helpers";
 
 const fixtures = join(process.cwd(), "fixtures");
@@ -41,11 +41,10 @@ describe("auditFromHtml", () => {
     expect(result.summary).toBe("This free check found no problems on this page.");
   });
 
-  it("does not say the visitor's notes mention a builder limit when they do not", () => {
+  it("does not list a builder limit the visitor did not mention", () => {
     const result = auditFixture("wix-sparse.html", "myshop.wixsite.com", "Please fix the page titles.");
-    const lock = result.findings.find((f) => f.id === "desc-platform-lock");
-    expect(lock?.detail).toBe("Wix does not let anyone change some parts of a site.");
-    expect(lock?.reason).toBe("If Wix does not allow a change you ask for, we will tell you so.");
+    expect(result.findings.some((f) => f.id === "desc-platform-lock")).toBe(false);
+    expect(result.findings.some((f) => f.id === "platform-headers")).toBe(false);
   });
 
   it("uses a readable name in sentences when no website builder was recognised", () => {
@@ -61,6 +60,56 @@ describe("auditFromHtml", () => {
     );
     expect(JSON.stringify(result.findings)).not.toMatch(/unknown platform/i);
     expect(result.summary).not.toMatch(/unknown|platform/i);
+  });
+});
+
+describe("checks that must not report problems that are not there", () => {
+  const page = (body: string, head = "<title>Riverdale Bakery and Cafe</title>") =>
+    `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width"><meta name="description" content="Bread"> ${head}</head><body><h1>Riverdale Bakery</h1>${body}</body></html>`;
+  const run = (html: string, truncated = false) =>
+    auditFromHtml({ html, host: "riverdale.example", inputUrl: null, finalUrl: null, fetchOk: true, truncated });
+
+  it("a search box hint is not leftover sample text", () => {
+    const r = run(page('<input type="search" placeholder="Search"><div class="placeholder"></div><script>var placeholder=1</script>'));
+    expect(r.findings.some((f) => f.id === "placeholder-copy")).toBe(false);
+  });
+
+  it("real sample text a visitor can read is reported", () => {
+    expect(run(page("<p>Lorem ipsum dolor sit amet.</p>")).findings.some((f) => f.id === "placeholder-copy")).toBe(true);
+  });
+
+  it("decorative, hidden, script-filled and tracking pictures are not missing alt text", () => {
+    const r = run(
+      page(
+        '<img src="a.jpg" alt=""><img src="b.jpg" aria-hidden="true"><img src="c.jpg" role="presentation">' +
+          '<img src="d.gif" width="1" height="1"><img src="e.jpg" style="display: none;"><img :src="x" :alt="y">' +
+          '<noscript><img src="f.gif"></noscript>',
+      ),
+    );
+    expect(r.findings.some((f) => f.id === "images-missing-alt")).toBe(false);
+  });
+
+  it("a picture with no alt attribute is reported", () => {
+    expect(run(page('<img src="a.jpg">')).findings.find((f) => f.id === "images-missing-alt")?.title).toBe(
+      "1 image missing alt text",
+    );
+  });
+
+  it("a missing heading is not reported when only part of a long page was read", () => {
+    const html = page("").replace("<h1>Riverdale Bakery</h1>", "");
+    expect(run(html, true).findings.some((f) => f.id === "missing-h1")).toBe(false);
+    expect(run(html, false).findings.some((f) => f.id === "missing-h1")).toBe(true);
+  });
+
+  it("a brand-name title is not called weak; a builder default title is", () => {
+    expect(run(page("", "<title>Basecamp</title>")).findings.some((f) => f.id === "weak-title")).toBe(false);
+    expect(run(page("", "<title>Welcome to Python.org</title>")).findings.some((f) => f.id === "weak-title")).toBe(false);
+    expect(run(page("", "<title>Home</title>")).findings.some((f) => f.id === "weak-title")).toBe(true);
+  });
+
+  it("a link to a builder's site does not make the page a builder site", () => {
+    const r = run(page('<a href="https://www.wix.com">Made with love, not with wix.com</a><p>wordpress.com fan</p>'));
+    expect(r.platform).toBe("unknown");
   });
 });
 
@@ -108,5 +157,21 @@ describe("buildSummary", () => {
     expect(buildSummary({ included: 1, needs_decision: 0, not_possible: 0 }, false)).toBe(
       "This check found 1 thing: 1 we can fix · 0 need your decision · 0 blocked by your website builder. This list is based only on what you wrote.",
     );
+  });
+});
+
+describe("forwardTarget", () => {
+  it("finds where a forwarding page sends the visitor", () => {
+    const html = '<!DOCTYPE html><html><head><script>window.onload=function(){window.location.href="/lander"}</script></head></html>';
+    expect(forwardTarget(html, "https://site.example/")).toBe("https://site.example/lander");
+    expect(forwardTarget('<meta http-equiv="refresh" content="0; url=https://other.example/">', "https://a.example/")).toBe(
+      "https://other.example/",
+    );
+  });
+
+  it("leaves a normal page alone", () => {
+    const body = "<p>" + "Fresh bread every morning. ".repeat(20) + "</p>";
+    expect(forwardTarget(`<html><body>${body}<script>location.href="/x"</script></body></html>`, "https://a.example/")).toBeNull();
+    expect(forwardTarget("<html><body><h1>Hi</h1></body></html>", "https://a.example/")).toBeNull();
   });
 });
